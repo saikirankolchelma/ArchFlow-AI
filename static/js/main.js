@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { $, $$, esc, toast, promptForm } from './ui.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, mermaidToPng } from './markdown.js';
 import { DiagramEditor, mermaidToGraph } from './canvas.js';
 
 const state = {
@@ -385,6 +385,49 @@ function exportDiagram(format) {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
+/** Download the project (or one hand-drawn diagram) as a Word document. The browser renders the diagrams to
+ *  PNGs because Word cannot draw Mermaid; the server writes the .docx around them. */
+let wordBusy = false;
+async function exportWord(btn, diagramId = '') {
+  if (!state.project || wordBusy) return;
+  wordBusy = true;
+  const label = btn.textContent;
+  btn.disabled = true;
+  try {
+    await flushDiagramSave();
+    const pid = state.project.id;
+    const q = diagramId ? `?diagram_id=${encodeURIComponent(diagramId)}` : '';
+    const { diagrams } = await api(`/projects/${pid}/docx/diagrams${q}`);
+    const images = {};
+    let failed = 0;
+    for (const [i, d] of diagrams.entries()) {
+      btn.textContent = `Drawing diagrams ${i + 1}/${diagrams.length}…`;
+      try { images[d.key] = await mermaidToPng(d.mermaid); } catch { failed++; }
+    }
+    btn.textContent = 'Writing document…';
+    const res = await fetch(`/api/projects/${pid}/docs.docx`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ images, diagram_id: diagramId }),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
+      throw new Error(detail);
+    }
+    const d = diagramId && state.project.diagrams.find(x => x.id === diagramId);
+    download(`${fileSafe(state.project.name)}${d ? '-' + fileSafe(d.name) : ''}.docx`, await res.blob());
+    toast(failed ? `Word document downloaded. ${failed} diagram(s) could not be drawn, so their Mermaid code is included instead.`
+      : 'Word document downloaded', { ms: failed ? 6000 : undefined });
+  } catch (err) {
+    toast(`Word export failed: ${err.message}`, { error: true });
+  } finally {
+    wordBusy = false;
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 function copyText(text, msg = 'Copied') {
   const done = () => toast(msg);
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(done, () => fallback());
@@ -584,6 +627,11 @@ function bindCanvas() {
   $('#btn-duplicate-sel').onclick = () => editor.duplicateSelected();
   $('#btn-export-svg').onclick = () => exportDiagram('svg');
   $('#btn-export-png').onclick = () => exportDiagram('png');
+  $('#btn-export-word-diagram').onclick = e => {
+    const d = currentDiagram();
+    if (!d) return toast('Create or select a diagram first.');
+    exportWord(e.currentTarget, d.id);
+  };
   $('#btn-new-diagram').onclick = () => newDiagram().catch(err => toast(err.message, { error: true }));
   $$('#canvas-toolbar [data-shape]').forEach(b => b.onclick = () => {
     if (!currentDiagram()) return toast('Create or select a diagram first.');
@@ -647,6 +695,7 @@ function bindDocs() {
     renderDoc();
   });
   $('#docs-raw').onchange = renderDoc;
+  $('#btn-word').onclick = e => exportWord(e.currentTarget);
   $('#btn-copy-doc').onclick = () => state.docs && copyText(state.docs[state.docFile] || '', `Copied ${state.docFile}`);
   $('#btn-download-doc').onclick = () => state.docs
     && download(state.docFile, new Blob([state.docs[state.docFile] || ''], { type: 'text/markdown' }));

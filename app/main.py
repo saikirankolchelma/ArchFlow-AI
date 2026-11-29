@@ -6,7 +6,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import agents, docs_writer, pipeline, storage
+from . import agents, docs_writer, docx_writer, pipeline, storage
 from .config import STATIC_DIR
 from .providers import PROVIDER_TYPES, LLMError, test_provider
 
@@ -205,3 +205,23 @@ def docs_zip(project_id: str):
     p = storage.get_project(project_id)
     return Response(docs_writer.zip_docs(p), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{p["id"]}-docs.zip"'})
+
+
+@app.get("/api/projects/{project_id}/docx/diagrams")
+def docx_diagrams(project_id: str, diagram_id: str = ""):
+    """Diagrams the Word document will contain; the browser renders each one to a PNG for it."""
+    return {"diagrams": docx_writer.diagram_sources(storage.get_project(project_id), diagram_id or None)}
+
+
+@app.post("/api/projects/{project_id}/docs.docx")
+def docs_docx(project_id: str, data: dict = Body(default={})):
+    """The whole project (or one hand-drawn diagram, with `diagram_id`) as a Word document."""
+    p = storage.get_project(project_id)
+    diagram_id = data.get("diagram_id") or None
+    images = data.get("images") if isinstance(data.get("images"), dict) else {}
+    try:
+        content = docx_writer.build_docx(p, images, diagram_id)
+    except docx_writer.DocxUnavailable as exc:
+        raise HTTPException(500, str(exc))
+    return Response(content, media_type=docx_writer.MIME,
+                    headers={"Content-Disposition": f'attachment; filename="{p["id"]}.docx"'})

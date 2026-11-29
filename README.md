@@ -90,6 +90,19 @@ docs/
 
 Copy the `docs/` folder into your new repository and point your coding assistant at `AGENTS.md`.
 
+### Word document
+
+To share the design with people rather than with a coding assistant, click **⬇ Word (.docx)** on the **Docs** tab. You get
+one document with a title page, a table of contents and everything in the project: requirements, reviews, flows, architecture, data
+model, API, decisions and the build plan. Every hand-drawn diagram is included as a picture, followed by a step-by-step
+walkthrough of its nodes. Each node shows its type, its description, which nodes it comes from and which it leads to, with
+decision branches written as *If "yes" → …*. Notes and a table of all connections follow.
+
+On the **Canvas** tab, **⬇ Word** exports just the diagram you are editing in the same format.
+
+Diagrams are drawn by your browser, because Word cannot render Mermaid. If a diagram cannot be drawn, its Mermaid code goes in the
+document instead. When Word opens the file it asks to update fields. Click **Yes** to fill in the table of contents.
+
 ## Run
 
 Requires Python 3.10+.
@@ -122,6 +135,7 @@ app/
     runner.py      runs a task as a deep agent or as a single fast call
   pipeline.py      runs stages, stores results, marks downstream stages stale
   docs_writer.py   JSON + diagrams -> Markdown docs
+  docx_writer.py   JSON + diagrams -> one Word document (diagram images are rendered by the browser)
   storage.py       settings + projects as JSON files under data/
 static/
   index.html, css/, js/  (main.js UI, canvas.js diagram editor, markdown.js Markdown + Mermaid rendering)
